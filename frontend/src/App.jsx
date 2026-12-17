@@ -103,6 +103,8 @@ export default function App() {
   const [vendorMemory, setVendorMemory] = useState([]);
   const [vendorMemoryLoading, setVendorMemoryLoading] = useState(false);
   const [vendorMemoryError, setVendorMemoryError] = useState("");
+  const [vendorPolicy, setVendorPolicy] = useState("");
+  const [vendorPolicyLoading, setVendorPolicyLoading] = useState(false);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackError, setFeedbackError] = useState("");
@@ -114,6 +116,8 @@ export default function App() {
   const [panelTab, setPanelTab] = useState("memory");
   const selectedRef = useRef(null);
   selectedRef.current = selectedId;
+  const resultsRef = useRef(results);
+  resultsRef.current = results;
 
   const reloadDashboard = useCallback(async () => {
     setPageLoading(true);
@@ -128,7 +132,7 @@ export default function App() {
       setHealth(healthData?.status === "ok" ? "online" : "offline");
       setSelectedId((current) => current && invoiceRows.some((invoice) => invoice.id === current)
         ? current
-        : invoiceRows.find((invoice) => invoice.id === "inv-0021")?.id || invoiceRows[0]?.id || null);
+        : invoiceRows.find((invoice) => invoice.status === "pending")?.id || invoiceRows[0]?.id || null);
     } catch (error) {
       setHealth("offline");
       setPageError(error.message);
@@ -153,7 +157,7 @@ export default function App() {
     try {
       const result = await api.processInvoice(invoiceId, useMemory);
       setResults((current) => ({ ...current, [invoiceId]: { ...current[invoiceId], [mode]: result } }));
-      setInvoices((current) => current.map((invoice) => invoice.id === invoiceId ? { ...invoice, agent_decision: result.decision, agent_reason: result.reason } : invoice));
+      setInvoices((current) => current.map((invoice) => invoice.id === invoiceId && !invoice.clerk_decision ? { ...invoice, agent_decision: result.decision, agent_reason: result.reason } : invoice));
       return result;
     } catch (error) {
       if (selectedRef.current === invoiceId) setDecisionError(error.message);
@@ -164,7 +168,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (selectedId && !pageLoading) runProcess(selectedId, memoryEnabled);
+    if (!selectedId || pageLoading) return;
+    const mode = memoryEnabled ? "on" : "off";
+    if (!resultsRef.current[selectedId]?.[mode]) {
+      runProcess(selectedId, memoryEnabled);
+    }
   }, [selectedId, memoryEnabled, pageLoading, runProcess]);
 
   useEffect(() => {
@@ -172,10 +180,16 @@ export default function App() {
     let cancelled = false;
     setVendorMemoryLoading(true);
     setVendorMemoryError("");
+    setVendorPolicy("");
+    setVendorPolicyLoading(true);
     api.vendorMemory(selectedVendor.id)
       .then((response) => { if (!cancelled) setVendorMemory(response.memories || []); })
       .catch((error) => { if (!cancelled) { setVendorMemory([]); setVendorMemoryError(error.message); } })
       .finally(() => { if (!cancelled) setVendorMemoryLoading(false); });
+    api.vendorPolicy(selectedVendor.id)
+      .then((response) => { if (!cancelled) setVendorPolicy(response.policy || ""); })
+      .catch(() => { if (!cancelled) setVendorPolicy(""); })
+      .finally(() => { if (!cancelled) setVendorPolicyLoading(false); });
     return () => { cancelled = true; };
   }, [selectedVendor?.id]);
 
@@ -205,10 +219,29 @@ export default function App() {
         : `Clerk action saved. Hindsight could not store the outcome: ${response.memory_error || "unknown error"}`);
       setNote("");
       setCorrectionOpen(false);
+      // Invalidate cached memory-on evaluations for this vendor so subsequent reviews use the new memory.
+      if (selectedInvoice?.vendor_id) {
+        const sameVendorIds = new Set(invoices.filter((inv) => inv.vendor_id === selectedInvoice.vendor_id).map((inv) => inv.id));
+        setResults((current) => {
+          const next = { ...current };
+          for (const id of sameVendorIds) {
+            if (next[id]?.on) {
+              const { on: _omit, ...rest } = next[id];
+              next[id] = rest;
+            }
+          }
+          return next;
+        });
+      }
       await reloadDashboard();
-      // Refresh the inspector after the feedback has entered the vendor's memory.
-      const refreshed = await api.vendorMemory(selectedVendor?.id || "");
-      setVendorMemory(refreshed.memories || []);
+      if (selectedVendor?.id) {
+        const [refreshed, policyRes] = await Promise.all([
+          api.vendorMemory(selectedVendor.id),
+          api.vendorPolicy(selectedVendor.id).catch(() => ({ policy: "" })),
+        ]);
+        setVendorMemory(refreshed.memories || []);
+        setVendorPolicy(policyRes.policy || "");
+      }
     } catch (error) {
       setFeedbackError(error.message);
     } finally {
@@ -216,7 +249,7 @@ export default function App() {
     }
   };
 
-  const pendingCount = invoices.filter((invoice) => !["paid", "approved", "rejected"].includes(invoice.status)).length;
+  const pendingCount = invoices.filter((invoice) => !["paid", "approved", "rejected", "duplicate"].includes(invoice.status)).length;
   const currentBusy = !!processing[`${selectedId}:${memoryEnabled ? "on" : "off"}`];
   const recalled = activeResult?.recalled_memories || [];
   const usedMemoryIds = activeResult?.memories_used || [];
@@ -288,15 +321,16 @@ export default function App() {
                 <div className="detail-topline"><div className="eyebrow">INVOICE REVIEW <span className="eyebrow-separator">/</span> {selectedInvoice.id}</div><StatusBadge status={selectedInvoice.status} /></div>
                 <div className="invoice-title-row"><div><h2>{selectedInvoice.vendor_name}</h2><p>{selectedInvoice.invoice_number} <span className="detail-dot">·</span> Invoiced {selectedInvoice.invoice_date}</p></div><div className="invoice-total"><span>INVOICE TOTAL</span><strong>₹{Number(selectedInvoice.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong><small>GST ₹{Number(selectedInvoice.gst_amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</small></div></div>
                 <div className="fact-grid">
-                  <div><span>Purchase order</span><strong>{selectedInvoice.po_id || "No PO linked"}</strong></div>
+                  <div><span>Purchase order</span><strong>{selectedInvoice.po_number ? `${selectedInvoice.po_number} (₹${Number(selectedInvoice.po_amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })})` : "No PO linked"}</strong></div>
                   <div><span>Invoice GSTIN</span><strong className={selectedInvoice.invoice_gstin !== selectedVendor?.gstin ? "fact-warning" : ""}>{selectedInvoice.invoice_gstin || "Not provided"}</strong></div>
-                  <div><span>Due date</span><strong>{selectedInvoice.due_date}</strong></div>
+                  <div><span>Due date</span><strong>{selectedInvoice.due_date}{selectedInvoice.received_date && selectedInvoice.received_date !== selectedInvoice.invoice_date ? ` · Recd ${selectedInvoice.received_date}` : ""}</strong></div>
                   <div><span>Payment terms</span><strong>{selectedVendor?.payment_terms_days ?? "—"} days</strong></div>
                 </div>
 
                 <div className="comparison-section">
                   <div className="section-kicker"><span>AGENT RECOMMENDATION</span><span className={`mode-indicator ${memoryEnabled ? "active" : ""}`}><span />{memoryEnabled ? "MEMORY ON" : "MEMORY OFF"}</span></div>
                   {decisionError && <ErrorMessage message={decisionError} onRetry={() => runProcess(selectedId, memoryEnabled)} />}
+                  {(activeResult?.memory_error || activeResult?.model_error) && <div className="warning-notice" role="status"><Icon name="info" size={14} /><span>{activeResult.memory_error ? `Hindsight fallback: ${activeResult.memory_error}` : `Gemini fallback: ${activeResult.model_error}`}</span></div>}
                   {currentBusy && !activeResult ? <div className="decision-loading"><LoadingBlock label="Reviewing invoice against rules and vendor history" /></div> : <div className="active-decision">
                     <div className="active-decision-main"><DecisionBadge decision={activeResult?.decision || selectedInvoice.agent_decision} /><span className="confidence-caption">{activeResult ? `${Math.round(activeResult.confidence * 100)}% confidence · ${activeResult.source === "gemini" ? "Gemini" : "rules fallback"}` : "Select review to see recommendation"}</span></div>
                     <p>{activeResult?.reason || selectedInvoice.agent_reason || "The agent is preparing its recommendation."}</p>
@@ -344,7 +378,9 @@ export default function App() {
             {selectedVendor ? <>
               <div className="vendor-profile-top"><div className="vendor-monogram">{selectedVendor.name.split(" ").slice(0, 2).map((part) => part[0]).join("")}</div><div><h3>{selectedVendor.name}</h3><span>{selectedVendor.category}</span></div></div>
               <div className="vendor-facts"><div><span>GSTIN</span><strong>{selectedVendor.gstin}</strong></div><div><span>Payment terms</span><strong>{selectedVendor.payment_terms_days} days</strong></div><div><span>Invoices on file</span><strong>{selectedVendor.invoice_count}</strong></div></div>
-              <div className="profile-learning-label"><Icon name="spark" size={14} /> WHAT THE AGENT HAS LEARNED</div>
+              <div className="profile-learning-label"><Icon name="spark" size={14} /> SYNTHESIZED POLICY (HINDSIGHT REFLECT)</div>
+              {vendorPolicyLoading ? <LoadingBlock label="Synthesizing vendor policy" /> : vendorPolicy ? <div className="policy-card"><p>{vendorPolicy}</p></div> : <div className="profile-no-memory">Policy summary unavailable for this vendor.</div>}
+              <div className="profile-learning-label"><Icon name="spark" size={14} /> RECALLED VENDOR EXPERIENCES</div>
               {vendorMemoryLoading ? <LoadingBlock label="Loading vendor profile" /> : vendorMemoryError ? <ErrorMessage message={vendorMemoryError} /> : vendorMemory.length ? <div className="profile-memory-list">{vendorMemory.map((memory, index) => <div className="profile-memory" key={memory.id || index}><span className="profile-memory-bullet" /><p>{memory.text}</p></div>)}</div> : <div className="profile-no-memory">No vendor-specific learning found yet.</div>}
             </> : <div className="inspector-empty"><p>Select an invoice to see its vendor profile.</p></div>}
           </div>}

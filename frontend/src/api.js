@@ -28,6 +28,7 @@ export const api = {
     body: JSON.stringify(body),
   }),
   vendorMemory: (id) => request(`/vendors/${encodeURIComponent(id)}/memory?limit=5`),
+  vendorPolicy: (id) => request(`/vendors/${encodeURIComponent(id)}/policy`),
   learningCurve: () => request("/stats/learning-curve"),
 };
 

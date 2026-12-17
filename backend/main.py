@@ -7,12 +7,12 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import case, select, text
 from sqlalchemy.orm import Session, joinedload
 
 from backend.agent import process_invoice
 from backend.db import Invoice, SessionLocal, Vendor, create_schema, engine
-from backend.memory import recall, remember_outcome
+from backend.memory import recall, reflect, remember_outcome
 
 
 @asynccontextmanager
@@ -24,7 +24,13 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="AP Agent API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -54,11 +60,14 @@ def _invoice_json(invoice: Invoice) -> dict:
         "vendor_id": invoice.vendor_id,
         "vendor_name": invoice.vendor.name if invoice.vendor else None,
         "po_id": invoice.po_id,
+        "po_number": invoice.purchase_order.po_number if invoice.purchase_order else None,
+        "po_amount": str(invoice.purchase_order.amount) if invoice.purchase_order else None,
         "invoice_number": invoice.invoice_number,
         "amount": str(invoice.amount),
         "gst_amount": str(invoice.gst_amount),
         "invoice_gstin": invoice.invoice_gstin,
         "invoice_date": invoice.invoice_date.isoformat() if invoice.invoice_date else None,
+        "received_date": invoice.received_date.isoformat() if invoice.received_date else None,
         "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
         "status": invoice.status,
         "agent_decision": invoice.agent_decision,
@@ -83,7 +92,12 @@ def list_invoices(
     status: str | None = Query(default=None),
     session: Session = Depends(get_session),
 ):
-    query = select(Invoice).options(joinedload(Invoice.vendor)).order_by(Invoice.invoice_date, Invoice.id)
+    pending_first = case((Invoice.status == "pending", 0), else_=1)
+    query = (
+        select(Invoice)
+        .options(joinedload(Invoice.vendor), joinedload(Invoice.purchase_order))
+        .order_by(pending_first, Invoice.invoice_date.desc(), Invoice.id)
+    )
     if status:
         query = query.where(Invoice.status == status)
     return [_invoice_json(invoice) for invoice in session.scalars(query).all()]
@@ -104,17 +118,23 @@ def process_one_invoice(
         raise HTTPException(status_code=404, detail="Invoice not found")
     try:
         result = process_invoice(invoice, use_memory=use_memory)
-        invoice.agent_decision = result["decision"]
-        invoice.agent_reason = result["reason"]
-        session.commit()
+        # Preserve historical settled records during Memory OFF/ON comparisons.
+        if invoice.clerk_decision is None and (use_memory or not invoice.agent_decision):
+            invoice.agent_decision = result["decision"]
+            invoice.agent_reason = result["reason"]
+            session.commit()
         return {
             "invoice_id": invoice.id,
             "decision": result["decision"],
             "reason": result["reason"],
             "confidence": result["confidence"],
+            "rule_flags": result["rule_flags"],
             "flags": result["rule_flags"],
+            "recalled_memories": result["recalled_memories"],
             "memories_used": result["memories_used"],
             "memory_enabled": use_memory,
+            "memory_error": result["memory_error"],
+            "model_error": result["model_error"],
             "source": result["source"],
         }
     except Exception as exc:
@@ -165,6 +185,7 @@ def submit_feedback(
             clerk_action=outcome_action,
             note=note,
             document_id=f"invoice-outcome-{invoice.id}",
+            timestamp=invoice.feedback_at,
         )
     except Exception as exc:
         # SQLite is already committed; surface the memory failure without losing the clerk action.
@@ -230,11 +251,38 @@ def vendor_memory(
         raise HTTPException(status_code=502, detail=f"Hindsight memory lookup failed: {exc}") from exc
 
 
+@app.get("/vendors/{vendor_id}/policy")
+def vendor_policy(
+    vendor_id: str,
+    session: Session = Depends(get_session),
+):
+    vendor = session.get(Vendor, vendor_id)
+    if vendor is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    try:
+        synthesis = reflect(
+            vendor_id,
+            f"Summarize the learned Accounts Payable handling policy, approved exception boundaries, and rejection rules for {vendor.name} in 2-3 concise sentences.",
+        )
+        return {
+            "vendor_id": vendor_id,
+            "vendor_name": vendor.name,
+            "policy": synthesis["text"],
+            "facts": synthesis["facts"],
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Hindsight policy reflection failed: {exc}") from exc
+
+
 @app.get("/stats/learning-curve")
 def learning_curve(session: Session = Depends(get_session)):
     interactions = session.scalars(
         select(Invoice)
-        .where(Invoice.clerk_decision.is_not(None), Invoice.agent_decision.is_not(None))
+        .where(
+            Invoice.clerk_decision.is_not(None),
+            Invoice.agent_decision.is_not(None),
+            Invoice.agent_decision != "",
+        )
         .order_by(Invoice.feedback_at, Invoice.id)
     ).all()
     matches = 0

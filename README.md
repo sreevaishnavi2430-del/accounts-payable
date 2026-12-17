@@ -68,7 +68,7 @@ Use Python 3.10 or newer and Node.js 20 or newer.
    Copy-Item .env.example .env
    ```
 
-   `GEMINI_MODEL` defaults to `gemini-4-hydrogen`. Change it in `.env` if your Gemini account uses a different available model.
+   `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`. Change it in `.env` if your Gemini account uses a different available model.
 
 3. Install the frontend packages:
 
@@ -85,7 +85,7 @@ Use Python 3.10 or newer and Node.js 20 or newer.
    python -m backend.seed
    ```
 
-   Seeding creates 8 vendors and about 150 invoices in `data/ap_agent.db`, and retains one replaceable experience document per vendor in Hindsight. The Hindsight credentials must be valid before running the seed command.
+   Seeding creates 8 vendors and 166 invoices in `data/ap_agent.db` (150 settled historical interactions and 16 pending month-end invoices), and retains one replaceable experience document per vendor in Hindsight. The Hindsight credentials must be valid before running the seed command. To reset SQLite back to a clean demo state at any time, run `python -m backend.reset_demo` (add `--with-hindsight` to re-retain the baseline vendor documents).
 
 ## Run the app
 
@@ -113,7 +113,8 @@ FastAPI's interactive API explorer is at `http://127.0.0.1:8000/docs`.
 - `POST /invoices/{invoice_id}/process?use_memory=true` — run invoice checks and recommendation.
 - `POST /invoices/{invoice_id}/feedback` — record `approve`, `reject`, or `correct` feedback and retain the outcome.
 - `GET /vendors` — vendor profiles.
-- `GET /vendors/{vendor_id}/memory` — inspect recalled vendor experience.
+- `GET /vendors/{vendor_id}/memory` — inspect recalled vendor experience (`recall`).
+- `GET /vendors/{vendor_id}/policy` — synthesize the vendor's learned policy (`reflect`).
 - `GET /stats/learning-curve` — cumulative agreement between recommendations and final clerk decisions.
 
 ## Screenshots

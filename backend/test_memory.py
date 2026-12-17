@@ -1,6 +1,6 @@
 """Manual integration check for vendor memory (requires a configured Cloud bank)."""
 
-from memory import recall, remember
+from backend.memory import recall, remember
 
 
 if __name__ == "__main__":

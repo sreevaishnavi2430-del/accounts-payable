@@ -61,6 +61,7 @@ class Invoice(Base):
 
     # Extra source field lets the demo represent and check recurring GSTIN typos.
     invoice_gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     clerk_decision: Mapped[str | None] = mapped_column(String, nullable=True)
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -99,6 +100,8 @@ def create_schema() -> None:
     if engine.dialect.name == "sqlite":
         columns = {column["name"] for column in inspect(engine).get_columns("invoices")}
         with engine.begin() as connection:
+            if "received_date" not in columns:
+                connection.execute(text("ALTER TABLE invoices ADD COLUMN received_date DATE"))
             if "clerk_decision" not in columns:
                 connection.execute(text("ALTER TABLE invoices ADD COLUMN clerk_decision VARCHAR"))
             if "feedback_at" not in columns:

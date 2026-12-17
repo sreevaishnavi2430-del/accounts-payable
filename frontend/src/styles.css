@@ -217,6 +217,9 @@ h1, h2, h3, p { margin-top: 0; }
 .error-message { color: #a3514d; background: #fff4f2; border: 1px solid #f3ddda; }
 .error-message > span { flex: 1; }
 .error-message .text-button { color: #a3514d; }
+.warning-notice { display: flex; align-items: center; gap: 7px; padding: 7px 9px; margin-top: 8px; border-radius: 6px; color: #8c6222; background: #fff7ea; border: 1px solid #f2dfc0; font-size: 9px; line-height: 1.4; }
+.policy-card { padding: 9px 10px; border: 1px solid #d9ebe3; border-radius: 7px; background: #f5fbf8; }
+.policy-card p { margin: 0; color: #365249; font-size: 9px; line-height: 1.5; }
 .detail-empty, .empty-queue { display: flex; align-items: center; justify-content: center; flex-direction: column; height: 100%; min-height: 300px; color: #9ba7a1; text-align: center; }
 .detail-empty h2 { margin: 13px 0 4px; color: #485a52; font: 700 17px 'Manrope', sans-serif; }
 .detail-empty p, .empty-queue > span:last-child { max-width: 230px; margin: 0; font-size: 10px; line-height: 1.5; }

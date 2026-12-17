@@ -13,8 +13,9 @@ Hindsight is not used as the authoritative vendor, PO, invoice, or payment-statu
 
 [`backend/memory.py`](../backend/memory.py) wraps the official `hindsight-client` Python SDK. `_bank_id(vendor_id)` creates a stable vendor-specific bank ID (`ap-vendor-<vendor-id-slug>`), so a recall for one vendor searches that vendor's bank. The client is configured from `HINDSIGHT_API_URL` and `HINDSIGHT_API_KEY` in the root `.env`.
 
-- `remember(vendor_id, text, metadata, document_id=...)` calls the SDK's `Hindsight.retain(...)`.
+- `remember(vendor_id, text, metadata, document_id=..., timestamp=...)` calls the SDK's `Hindsight.retain(...)`.
 - `recall(vendor_id, query, limit=...)` calls `Hindsight.recall(...)` and returns the first `limit` ranked results. Hindsight's API budgets recall by tokens, so the adapter requests up to 4096 tokens and applies the count limit locally.
+- `reflect(vendor_id, query, budget=...)` calls `Hindsight.reflect(...)` to synthesize vendor-level learned policies and exception boundaries across stored facts and observations.
 - `remember_outcome(...)` turns the agent recommendation and clerk action/note into a short experience narrative and retains it in that vendor's bank.
 
 When `document_id` is supplied, `remember` uses Hindsight's `update_mode="replace"`. This makes the seed history and per-invoice feedback documents safe to update without accumulating duplicate copies of the same document.
@@ -33,7 +34,7 @@ At runtime, the `/invoices/{id}/feedback` route in [`backend/main.py`](../backen
 
 With `use_memory=False`, the recall call is skipped. The model receives only the invoice and rule flags, providing the demo baseline. If Gemini returns invalid JSON or is unavailable, the agent falls back to deterministic decisions; when a sole amount-mismatch flag exactly matches a recalled, clerk-approved amount pattern, the fallback can use that experience. The result identifies which memories were used.
 
-The `GET /vendors/{vendor_id}/memory` route is a separate inspector query. The frontend calls it to show the vendor profile's learned history. The invoice decision inspector displays the decision's `recalled_memories` and highlights IDs listed in `memories_used`.
+The `GET /vendors/{vendor_id}/memory` route is a separate inspector query (`recall`), and `GET /vendors/{vendor_id}/policy` uses `reflect()` to synthesize the vendor's learned exception policy. The frontend calls both to show the vendor profile's learned history. The invoice decision inspector displays the decision's `recalled_memories` and highlights IDs listed in `memories_used`.
 
 ## Feedback and learning curve
 

@@ -1,5 +1,6 @@
 """Small adapter for vendor-scoped Hindsight experience memories."""
 
+from datetime import date, datetime
 import os
 import re
 from typing import Any
@@ -33,28 +34,41 @@ def _string_metadata(metadata: dict[str, Any] | None) -> dict[str, str]:
     return {key: str(value) for key, value in (metadata or {}).items() if value is not None}
 
 
+def _iso_timestamp(value: datetime | date | str | None) -> str | None:
+    """Normalize optional timestamps for Hindsight's temporal memory index."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return f"{value.isoformat()}T17:00:00Z"
+    return str(value)
+
+
 def remember(
     vendor_id: str,
     text: str,
     metadata: dict[str, Any] | None = None,
     *,
     document_id: str | None = None,
+    timestamp: datetime | date | str | None = None,
 ):
     """Retain learned experience in this vendor's Hindsight bank."""
     base_url, api_key = _settings()
     with Hindsight(base_url=base_url, api_key=api_key) as client:
-        retain_options = {
+        retain_options: dict[str, Any] = {
             "bank_id": _bank_id(vendor_id),
             "content": text,
             "context": "accounts payable vendor experience",
             "metadata": {"vendor_id": vendor_id, **_string_metadata(metadata)},
         }
+        normalized_ts = _iso_timestamp(timestamp)
+        if normalized_ts is not None:
+            retain_options["timestamp"] = normalized_ts
         if document_id is not None:
             retain_options["document_id"] = document_id
             retain_options["update_mode"] = "replace"
-        return client.retain(
-            **retain_options,
-        )
+        return client.retain(**retain_options)
 
 
 def recall(vendor_id: str, query: str, limit: int = 5):
@@ -77,6 +91,37 @@ def recall(vendor_id: str, query: str, limit: int = 5):
     return response.results[:limit]
 
 
+def reflect(vendor_id: str, query: str, budget: str = "low") -> dict[str, Any]:
+    """Synthesize vendor-level learned policies and observations via Hindsight reflect."""
+    base_url, api_key = _settings()
+    with Hindsight(base_url=base_url, api_key=api_key) as client:
+        response = client.reflect(
+            bank_id=_bank_id(vendor_id),
+            query=query,
+            budget=budget,
+            include_facts=True,
+        )
+    facts = []
+    based_on = getattr(response, "based_on", None)
+    if based_on:
+        # based_on may be a dict or list depending on SDK response shape
+        raw_items = based_on.values() if isinstance(based_on, dict) else [based_on]
+        for group in raw_items:
+            if isinstance(group, list):
+                for fact in group:
+                    text = getattr(fact, "text", None)
+                    if text:
+                        facts.append({
+                            "id": getattr(fact, "id", None),
+                            "text": text,
+                            "type": getattr(fact, "type", None),
+                        })
+    return {
+        "text": getattr(response, "text", "") or "",
+        "facts": facts[:5],
+    }
+
+
 def remember_outcome(
     vendor_id: str,
     invoice_id: str,
@@ -85,6 +130,7 @@ def remember_outcome(
     note: str,
     *,
     document_id: str | None = None,
+    timestamp: datetime | date | str | None = None,
 ):
     """Store the clerk's decision outcome as learned experience, not a fact."""
     content = (
@@ -101,4 +147,5 @@ def remember_outcome(
             "clerk_action": clerk_action,
         },
         document_id=document_id,
+        timestamp=timestamp,
     )
