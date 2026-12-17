@@ -38,6 +38,26 @@ flowchart LR
 
 SQLite is the source for vendors, POs, invoice details, payment status, and the operational decision record. Hindsight stores learned experience: recurring vendor quirks and the clerk's past resolutions. See [docs/memory_architecture.md](docs/memory_architecture.md) for the data flow and code references.
 
+## AI highlights
+
+### Hindsight memory
+
+- **Learns from clerk outcomes:** approvals, rejections, and corrections are retained as vendor-specific experience that can guide later invoice reviews.
+- **Keeps experience separate from facts:** SQLite holds operational records and invoice facts; Hindsight holds learned resolutions and recurring vendor practices.
+- **Makes the effect visible:** switch memory ON or OFF, compare both recommendations for the same invoice, and inspect the recalled memories that influenced the result.
+- **Supports bounded decisions:** the agent can use a matching precedent for a known vendor exception while deterministic checks and prompt rules preserve important safeguards.
+
+### LLM used
+
+- **Provider and model:** Google Gemini, using the `gemini-3.1-flash-lite` text model by default. `GEMINI_MODEL` can select another configured Gemini model; the client also tries configured fallback model names if a request fails.
+- **Model type:** a general-purpose, text-in/text-out generative LLM. It is not a fine-tuned project model or an image-reading model.
+- **Role in this app:** it receives the invoice facts, deterministic rule flags, and (when enabled) recalled Hindsight experience, then returns a structured `APPROVE`, `HOLD`, or `QUERY_VENDOR` recommendation with a reason and confidence.
+- **Guardrails and fallback:** rule checks remain explicit, the response is validated, and conservative rules plus matching precedent provide a fallback if Gemini is unavailable. Provider calls are isolated behind `call_llm(prompt)` in `backend/llm.py`.
+
+### Band AI in development
+
+Band was used to coordinate coding agents during development. GitHub, Codex, and Claude Code were connected as integrations, and an agent in a Band room reviewed the repository and listed backend deployment requirements. Band is part of the development workflow; Gemini and Hindsight power the invoice review experience at runtime.
+
 ## Repository map
 
 - `backend/db.py` — SQLAlchemy models and SQLite setup.
