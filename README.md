@@ -127,9 +127,13 @@ We signed up for Band, connected GitHub, Codex and Claude Code as integrations, 
 
 ## Screenshots
 
-> Screenshot placeholder — add the dashboard screenshot at `docs/screenshots/dashboard.png` before submission.
+### Dashboard
 
-> Screenshot placeholder — add the Memory ON/OFF comparison at `docs/screenshots/memory-comparison.png` before submission.
+![Ledgerline AP dashboard with the invoice queue, Hindsight memory inspector, and learning signal](docs/screenshots/dashboard.png)
+
+### Memory ON/OFF comparison
+
+![Invoice recommendation comparison with and without Hindsight memory](docs/screenshots/memory-comparison.png)
 
 ## Build check
 
