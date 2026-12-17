@@ -117,6 +117,14 @@ FastAPI's interactive API explorer is at `http://127.0.0.1:8000/docs`.
 - `GET /vendors/{vendor_id}/policy` — synthesize the vendor's learned policy (`reflect`).
 - `GET /stats/learning-curve` — cumulative agreement between recommendations and final clerk decisions.
 
+## Band AI
+
+We signed up for Band, connected GitHub, Codex and Claude Code as integrations, and used Band to coordinate coding agents during development. In a Band room, we asked an agent to review the repo and list what's needed to deploy the backend.
+
+![Band room showing the agents’ review summary](docs/screenshots/band-room-review.png)
+
+![Band agents configured for the project](docs/screenshots/band-agents.png)
+
 ## Screenshots
 
 > Screenshot placeholder — add the dashboard screenshot at `docs/screenshots/dashboard.png` before submission.
